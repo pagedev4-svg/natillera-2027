@@ -111,6 +111,13 @@ td.num,th.num{text-align:right}
 .aviso small{display:block;color:var(--mut);font-size:13px}
 .aviso .btn{min-height:40px;font-size:14px;padding:0 14px}
 @media(max-width:700px){.agrid{grid-template-columns:minmax(0,1fr)}}
+.login{position:fixed;inset:0;z-index:20;background:var(--head);display:grid;place-items:center;padding:16px}
+.login[hidden]{display:none}
+.lbox{background:var(--bg);color:var(--ink);border-radius:20px;padding:28px;width:min(420px,100%);display:grid;gap:14px}
+.lbox h2{font-size:30px}.lbox .dark{min-height:48px}
+.lalt{display:flex;flex-wrap:wrap;gap:6px;justify-content:space-between}
+.lalt button{border:0;background:none;color:var(--mut);font-weight:500;font-size:14px;padding:0 4px;text-decoration:underline}
+.brand .acts{align-items:center}
 @media(max-width:900px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.row{grid-template-columns:minmax(0,1fr) auto}.row .hide{display:none}.loanf{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.loanf .wide{grid-column:1/-1}}
 @media(max-width:600px){.hv{grid-template-columns:auto minmax(0,1fr)}.hv .acts{grid-column:1/-1;justify-content:flex-start}.seg{grid-template-columns:1fr}.mrow{grid-template-columns:minmax(0,1fr)}.mname{padding:12px 16px 0}.slots{grid-template-columns:minmax(0,1fr)}table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut)}.stack td:empty{display:none}}
 @media(prefers-reduced-motion:no-preference){.dot,.mrow{transition:background .2s,border-color .2s}}
@@ -118,13 +125,25 @@ td.num,th.num{text-align:right}
 <body>
 <header class="top band"><div class="wrap" id="head"><div class="brand"><div><h1>Natillera 2027</h1><p>Administra: Felipe Villada Valderrama</p></div></div></div></header>
 <main class="band"><div class="wrap" id="main"></div></main>
+<div class="login" id="login"><form class="lbox" id="lf0" autocomplete="on">
+<h2>Natillera 2027</h2><p class="note" id="lmsg">Ingresa con tu correo y contraseña.</p>
+<label>Correo<input id="le" type="email" autocomplete="username" required></label>
+<label id="lpw">Contraseña<input id="lp" type="password" autocomplete="current-password" minlength="6"></label>
+<p class="err" id="lerr"></p>
+<button class="dark" type="submit" id="lgo">Entrar</button>
+<div class="lalt"><button type="button" id="lnew">Primera vez: crear mi contraseña</button><button type="button" id="lfor">Olvidé mi contraseña</button></div>
+</form></div>
 <div class="ov" id="ov" hidden><div class="dlg" id="dlg" role="dialog" aria-modal="true"></div></div>
 <script type="application/json" id="estado">{"v":1,"titulo":"Natillera 2027","admin":"Felipe Villada Valderrama","anio":2027,"pal":"azul","socios":[]}</script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script>
 {
 const KEY='natillera2027';
+const SB_URL='https://iiusuvlybcqdocetrjco.supabase.co';
+const SB_KEY='sb_publishable_KP5BaHAAfKYAxPd7GF8TeA_Zjx9LGrd';
 let S=JSON.parse(document.getElementById('estado').textContent);
-try{const g=localStorage.getItem(KEY);if(g)S=JSON.parse(g)}catch(e){}
+let LOCAL=null;try{const g=localStorage.getItem(KEY);if(g)LOCAL=JSON.parse(g)}catch(e){}
+let sb=null,USER=null,listo=false,pend=false;
 function migrar(){(S.socios||[]).forEach(s=>{if(s.frec==='q'&&s.pagos.length===24)s.pagos=s.pagos.slice(1,22);if(s.frec==='m'&&s.pagos.length===12)s.pagos=s.pagos.slice(0,11)})}
 let art=null,timer=null,readOnly=false,q='';
 const $=s=>document.querySelector(s);
@@ -162,11 +181,15 @@ const actual=()=>{const h=location.hash.slice(1);return h.startsWith('s-')?S.soc
 function guardar(){
   render();
   if(readOnly)return;
-  clearTimeout(timer);timer=setTimeout(publicar,300);
+  pend=true;clearTimeout(timer);timer=setTimeout(publicar,700);
 }
-function publicar(){
-  try{localStorage.setItem(KEY,JSON.stringify(S));setStatus('Guardado en este dispositivo ✓')}
-  catch(e){setStatus('No se pudo guardar en este navegador. Descarga un respaldo.')}
+async function publicar(){
+  try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}
+  if(!sb||!USER||!listo){setStatus('Sin conexión: guardado solo en este dispositivo');return}
+  setStatus('Guardando en la nube…');
+  const {error}=await sb.from('natillera').update({data:S,updated_at:new Date().toISOString(),updated_by:USER.email}).eq('id','principal');
+  pend=false;
+  if(error)setStatus('No se pudo guardar en la nube: '+error.message);else setStatus('Guardado en la nube ✓');
 }
 function descargar(){
   const b=new Blob([JSON.stringify(S,null,1)],{type:'application/json'}),a=document.createElement('a');
@@ -195,10 +218,11 @@ function render(){
   const s=actual();
   if(s){renderPerfil(s);return}
   $('#head').innerHTML=`<div class="brand"><div><h1>${esc(S.titulo)}</h1><p>Administra: ${esc(S.admin)}</p></div>
-  ${readOnly?'':'<button class="pri" id="nuevo">+ Agregar integrante</button>'}</div>${kpis()}`;
+  <div class="acts">${readOnly?'':'<button class="pri" id="nuevo">+ Agregar integrante</button>'}<button class="ghost" id="salir">Salir</button></div></div>${kpis()}`;
   const lista=S.socios.filter(x=>(x.nombre+' '+x.cel+' '+x.email).toLowerCase().includes(q.toLowerCase())).sort((a,b)=>a.nombre.localeCompare(b.nombre));
   $('#main').innerHTML=`<div class="bar"><input id="q" type="search" placeholder="Buscar por nombre, celular o correo" value="${esc(q)}" aria-label="Buscar integrante">
   <button id="csv">Copiar resumen</button><button id="bk">Descargar respaldo</button><label class="btn" style="display:inline-flex;align-items:center;font-weight:600;font-size:15px">Cargar respaldo<input type="file" id="rf" accept=".json,application/json" hidden></label><span class="pal">Colores:${PALS.map(p=>`<button data-pal="${p[0]}" aria-pressed="${(S.pal||'azul')===p[0]}"><i style="background:${p[2]}"></i>${p[1]}</button>`).join('')}</span><span class="status" id="st">${readOnly?'Solo lectura':''}</span></div>
+  ${LOCAL&&LOCAL.socios&&LOCAL.socios.length&&!S.socios.length?`<div class="avisos"><b>Hay ${LOCAL.socios.length} integrante(s) guardados en este dispositivo.</b><p class="note">La nube está vacía. ¿Los subimos a Supabase?</p><button class="dark" id="subir">Subir a la nube</button></div>`:''}
   ${S.socios.length?avisosHTML():''}
   ${S.socios.length?`<div class="list">${lista.map(x=>{const a=ahorro(x),v=vencidas(x),pct=Math.min(100,meta(x)?a/meta(x)*100:0);
     return `<button class="row" data-id="${esc(x.id)}"><span><span class="n">${esc(x.nombre)}</span><small>${x.frec==='q'?'Quincenal':'Mensual'} · cuota ${cop(x.cuota)}</small><span class="meter"><i style="width:${pct.toFixed(1)}%"></i></span></span>
@@ -209,6 +233,8 @@ function render(){
     <span class="tag ${v?'t-debe':'t-ok'}">${v?'Debe '+v:'Al día'}</span></button>`}).join('')||'<p class="note">Nadie coincide con la búsqueda.</p>'}</div>`
   :`<div class="empty"><h2>Aún no hay integrantes</h2><p>Crea la hoja de vida de cada persona: datos de contacto, si paga quincenal o mensual y su cuota mínima.</p>${readOnly?'':'<button class="pri" id="nuevo2">+ Agregar el primer integrante</button>'}</div>`}`;
   $('#q').oninput=e=>{q=e.target.value;const pos=e.target.selectionStart;render();const i=$('#q');i.focus();i.setSelectionRange(pos,pos)};
+  $('#salir').onclick=salir;
+  const su=$('#subir');if(su)su.onclick=()=>{S=LOCAL;LOCAL=null;guardar()};
   $('#csv').onclick=copiarCSV;$('#bk').onclick=descargar;$('#rf').onchange=e=>{const f=e.target.files[0];if(f)cargar(f)};
   document.querySelectorAll('.pal button').forEach(b=>b.onclick=()=>{if(readOnly)return;S.pal=b.dataset.pal;guardar()});
   [ '#nuevo','#nuevo2'].forEach(id=>{const b=$(id);if(b)b.onclick=()=>formSocio()});
@@ -313,8 +339,43 @@ async function copiarCSV(){
   try{await navigator.clipboard.writeText(txt);setStatus('Resumen copiado: pégalo en Excel o Sheets')}catch(e){setStatus('No se pudo copiar en este navegador')}
 }
 
-window.addEventListener('hashchange',render);
-render();
+window.addEventListener('hashchange',()=>{if(listo)render()});
+const L={box:$('#login'),msg:$('#lmsg'),err:$('#lerr'),e:$('#le'),p:$('#lp'),go:$('#lgo')};
+let modo='entrar';
+function modoLogin(m){modo=m;L.err.textContent='';
+  const t={entrar:['Ingresa con tu correo y contraseña.','Entrar',true],nuevo:['Primera vez: escribe tu correo autorizado y crea una contraseña (mínimo 6 caracteres).','Crear contraseña',true],olvido:['Te enviamos un enlace a tu correo para cambiar la contraseña.','Enviar enlace',false],reset:['Escribe tu nueva contraseña.','Guardar contraseña',true]}[m];
+  L.msg.textContent=t[0];L.go.textContent=t[1];$('#lpw').hidden=!t[2];L.p.required=t[2];L.e.disabled=m==='reset';
+  L.p.autocomplete=m==='entrar'?'current-password':'new-password'}
+$('#lnew').onclick=()=>modoLogin(modo==='nuevo'?'entrar':'nuevo');
+$('#lfor').onclick=()=>modoLogin(modo==='olvido'?'entrar':'olvido');
+$('#lf0').onsubmit=async e=>{e.preventDefault();if(!sb){L.err.textContent='No carga la conexión. Revisa tu internet y recarga.';return}
+  L.err.textContent='';L.go.disabled=true;const email=L.e.value.trim().toLowerCase(),password=L.p.value;let r;
+  try{
+    if(modo==='entrar')r=await sb.auth.signInWithPassword({email,password});
+    else if(modo==='nuevo'){r=await sb.auth.signUp({email,password,options:{emailRedirectTo:location.origin+location.pathname}});
+      if(!r.error&&!r.data.session){L.msg.textContent='Listo. Revisa tu correo y confirma la cuenta; luego vuelve y entra.';modoLogin('entrar');L.msg.textContent='Revisa tu correo para confirmar la cuenta y luego entra aquí.'}}
+    else if(modo==='olvido'){r=await sb.auth.resetPasswordForEmail(email,{redirectTo:location.origin+location.pathname});if(!r.error)L.msg.textContent='Enlace enviado. Revisa tu correo.'}
+    else if(modo==='reset'){r=await sb.auth.updateUser({password});if(!r.error){modoLogin('entrar');await entrar()}}
+    if(r&&r.error)L.err.textContent=traducir(r.error.message);
+  }finally{L.go.disabled=false}};
+function traducir(m){return /Invalid login/i.test(m)?'Correo o contraseña incorrectos.':/not confirmed/i.test(m)?'Falta confirmar el correo: revisa tu bandeja de entrada.':/already registered/i.test(m)?'Ese correo ya tiene contraseña. Usa Entrar u Olvidé mi contraseña.':/at least/i.test(m)?'La contraseña debe tener mínimo 6 caracteres.':m}
+async function entrar(){
+  const {data:{session}}=await sb.auth.getSession();USER=session&&session.user;
+  if(!USER){L.box.hidden=false;return}
+  const {data,error}=await sb.from('natillera').select('data').eq('id','principal').maybeSingle();
+  if(error||!data){await sb.auth.signOut();USER=null;L.box.hidden=false;modoLogin('entrar');
+    L.err.textContent=error?'Error: '+error.message:'Este correo no está autorizado en la natillera.';return}
+  S=data.data;listo=true;L.box.hidden=true;render();setStatus('Conectado como '+USER.email);
+}
+async function salir(){await sb.auth.signOut();USER=null;listo=false;L.p.value='';modoLogin('entrar');L.box.hidden=false}
+async function refrescar(){if(!listo||pend||!$('#ov').hidden)return;
+  const {data}=await sb.from('natillera').select('data').eq('id','principal').maybeSingle();
+  if(data&&JSON.stringify(data.data)!==JSON.stringify(S)){S=data.data;render();setStatus('Actualizado con los últimos cambios')}}
+window.addEventListener('focus',refrescar);setInterval(refrescar,60000);
+try{sb=window.supabase.createClient(SB_URL,SB_KEY);
+  sb.auth.onAuthStateChange((ev)=>{if(ev==='PASSWORD_RECOVERY'){L.box.hidden=false;modoLogin('reset')}});
+  modoLogin('entrar');entrar();
+}catch(e){L.err.textContent='No carga la conexión con la base de datos. Revisa tu internet y recarga.'}
 
 }
 </script>
