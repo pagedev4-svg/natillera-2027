@@ -131,7 +131,7 @@ td.num,th.num{text-align:right}
 <label id="lpw">Contraseña<input id="lp" type="password" autocomplete="current-password" minlength="6"></label>
 <p class="err" id="lerr"></p>
 <button class="dark" type="submit" id="lgo">Entrar</button>
-<div class="lalt"><button type="button" id="lnew">Primera vez: crear mi contraseña</button><button type="button" id="lfor">Olvidé mi contraseña</button></div>
+<div class="lalt"><button type="button" id="lfor">Olvidé mi contraseña</button></div>
 </form></div>
 <div class="ov" id="ov" hidden><div class="dlg" id="dlg" role="dialog" aria-modal="true"></div></div>
 <script type="application/json" id="estado">{"v":1,"titulo":"Natillera 2027","admin":"Felipe Villada Valderrama","anio":2027,"pal":"azul","socios":[]}</script>
@@ -343,25 +343,26 @@ window.addEventListener('hashchange',()=>{if(listo)render()});
 const L={box:$('#login'),msg:$('#lmsg'),err:$('#lerr'),e:$('#le'),p:$('#lp'),go:$('#lgo')};
 let modo='entrar';
 function modoLogin(m){modo=m;L.err.textContent='';
-  const t={entrar:['Ingresa con tu correo y contraseña.','Entrar',true],nuevo:['Primera vez: escribe tu correo autorizado y crea una contraseña (mínimo 6 caracteres).','Crear contraseña',true],olvido:['Te enviamos un enlace a tu correo para cambiar la contraseña.','Enviar enlace',false],reset:['Escribe tu nueva contraseña.','Guardar contraseña',true]}[m];
-  L.msg.textContent=t[0];L.go.textContent=t[1];$('#lpw').hidden=!t[2];L.p.required=t[2];L.e.disabled=m==='reset';
+  const t={entrar:['Ingresa con tu correo y contraseña.','Entrar',true],nuevo:['Primera vez: escribe tu correo autorizado y crea una contraseña (mínimo 6 caracteres).','Crear contraseña',true],olvido:['Te enviamos un enlace a tu correo para cambiar la contraseña.','Enviar enlace',false],reset:['Escribe tu nueva contraseña.','Guardar contraseña',true],primera:['Estás usando una contraseña temporal. Crea tu contraseña personal (mínimo 8 caracteres).','Guardar y entrar',true]}[m];
+  L.msg.textContent=t[0];L.go.textContent=t[1];$('#lpw').hidden=!t[2];L.p.required=t[2];L.e.disabled=m==='reset'||m==='primera';$('.lalt').hidden=m==='primera';
   L.p.autocomplete=m==='entrar'?'current-password':'new-password'}
-$('#lnew').onclick=()=>modoLogin(modo==='nuevo'?'entrar':'nuevo');
 $('#lfor').onclick=()=>modoLogin(modo==='olvido'?'entrar':'olvido');
 $('#lf0').onsubmit=async e=>{e.preventDefault();if(!sb){L.err.textContent='No carga la conexión. Revisa tu internet y recarga.';return}
   L.err.textContent='';L.go.disabled=true;const email=L.e.value.trim().toLowerCase(),password=L.p.value;let r;
   try{
-    if(modo==='entrar')r=await sb.auth.signInWithPassword({email,password});
+    if(modo==='entrar'){r=await sb.auth.signInWithPassword({email,password});if(!r.error){await entrar();return}}
     else if(modo==='nuevo'){r=await sb.auth.signUp({email,password,options:{emailRedirectTo:location.origin+location.pathname}});
       if(!r.error&&!r.data.session){L.msg.textContent='Listo. Revisa tu correo y confirma la cuenta; luego vuelve y entra.';modoLogin('entrar');L.msg.textContent='Revisa tu correo para confirmar la cuenta y luego entra aquí.'}}
     else if(modo==='olvido'){r=await sb.auth.resetPasswordForEmail(email,{redirectTo:location.origin+location.pathname});if(!r.error)L.msg.textContent='Enlace enviado. Revisa tu correo.'}
-    else if(modo==='reset'){r=await sb.auth.updateUser({password});if(!r.error){modoLogin('entrar');await entrar()}}
+    else if(modo==='reset'||modo==='primera'){if(password.length<8){L.err.textContent='La contraseña debe tener mínimo 8 caracteres.';return}
+      r=await sb.auth.updateUser({password,data:{clave_cambiada:true}});if(!r.error){L.p.value='';modoLogin('entrar');await entrar()}}
     if(r&&r.error)L.err.textContent=traducir(r.error.message);
   }finally{L.go.disabled=false}};
 function traducir(m){return /Invalid login/i.test(m)?'Correo o contraseña incorrectos.':/not confirmed/i.test(m)?'Falta confirmar el correo: revisa tu bandeja de entrada.':/already registered/i.test(m)?'Ese correo ya tiene contraseña. Usa Entrar u Olvidé mi contraseña.':/at least/i.test(m)?'La contraseña debe tener mínimo 6 caracteres.':m}
 async function entrar(){
   const {data:{session}}=await sb.auth.getSession();USER=session&&session.user;
   if(!USER){L.box.hidden=false;return}
+  if(!(USER.user_metadata&&USER.user_metadata.clave_cambiada)){L.box.hidden=false;L.e.value=USER.email;L.p.value='';modoLogin('primera');return}
   const {data,error}=await sb.from('natillera').select('data').eq('id','principal').maybeSingle();
   if(error||!data){await sb.auth.signOut();USER=null;L.box.hidden=false;modoLogin('entrar');
     L.err.textContent=error?'Error: '+error.message:'Este correo no está autorizado en la natillera.';return}
