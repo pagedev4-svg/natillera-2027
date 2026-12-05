@@ -111,6 +111,7 @@ td.num,th.num{text-align:right}
 .aviso small{display:block;color:var(--mut);font-size:13px}
 .aviso .btn{min-height:40px;font-size:14px;padding:0 14px}
 @media(max-width:700px){.agrid{grid-template-columns:minmax(0,1fr)}}
+.sol .aviso{flex-wrap:wrap}.sol .aviso>div:first-child{flex:1 1 240px}.sol .aviso .acts{flex-wrap:nowrap;margin-inline-start:auto}.sol details{margin-top:8px}.sol summary{cursor:pointer;padding:6px 0}
 .login{position:fixed;inset:0;z-index:20;background:var(--head);display:grid;place-items:center;padding:16px}
 .login[hidden]{display:none}
 .lbox{background:var(--bg);color:var(--ink);border-radius:20px;padding:28px;width:min(420px,100%);display:grid;gap:14px}
@@ -131,7 +132,7 @@ td.num,th.num{text-align:right}
 <label id="lpw">Contraseña<input id="lp" type="password" autocomplete="current-password" minlength="6"></label>
 <p class="err" id="lerr"></p>
 <button class="dark" type="submit" id="lgo">Entrar</button>
-<div class="lalt"><button type="button" id="lfor">Olvidé mi contraseña</button></div>
+<div class="lalt"><button type="button" id="lnew">Activar mi cuenta (primera vez)</button><button type="button" id="lfor">Olvidé mi contraseña</button></div>
 </form></div>
 <div class="ov" id="ov" hidden><div class="dlg" id="dlg" role="dialog" aria-modal="true"></div></div>
 <script type="application/json" id="estado">{"v":1,"titulo":"Natillera 2027","admin":"Felipe Villada Valderrama","anio":2027,"pal":"azul","socios":[]}</script>
@@ -143,7 +144,9 @@ const SB_URL='https://iiusuvlybcqdocetrjco.supabase.co';
 const SB_KEY='sb_publishable_KP5BaHAAfKYAxPd7GF8TeA_Zjx9LGrd';
 let S=JSON.parse(document.getElementById('estado').textContent);
 let LOCAL=null;try{const g=localStorage.getItem(KEY);if(g)LOCAL=JSON.parse(g)}catch(e){}
-let sb=null,USER=null,listo=false,pend=false;
+let sb=null,USER=null,listo=false,pend=false,ROL='',MP=null,SOL=[],MIS=[];
+const ADMIN_WA='573017026770';
+const TOPE=0.8;
 function migrar(){(S.socios||[]).forEach(s=>{if(s.frec==='q'&&s.pagos.length===24)s.pagos=s.pagos.slice(1,22);if(s.frec==='m'&&s.pagos.length===12)s.pagos=s.pagos.slice(0,11)})}
 let art=null,timer=null,readOnly=false,q='';
 const $=s=>document.querySelector(s);
@@ -171,6 +174,9 @@ const nom1=s=>s.nombre.trim().split(/\s+/)[0];
 const msgHoy=(s,i)=>`Hola ${nom1(s)}, te saludamos de la ${S.titulo}. Hoy es día de pago de la ${nomPer(s,i)}: tu cuota es de ${cop(s.cuota)}. Llevas ahorrado ${cop(ahorro(s))}. ¡Gracias!`;
 const msgCobro=s=>{const a=atrasadas(s);return `Hola ${nom1(s)}, te escribimos de la ${S.titulo}. Tienes ${a.length} cuota${a.length>1?'s':''} pendiente${a.length>1?'s':''}: ${a.map(i=>nomPer(s,i)).join(', ')}. Total pendiente: ${cop(a.length*s.cuota)}. Por favor ponte al día. ¡Gracias!`};
 const msgEstado=s=>{const a=atrasadas(s);return `Hola ${nom1(s)}, este es tu estado en la ${S.titulo}: llevas ahorrado ${cop(ahorro(s))}, ${s.pagos.filter(p=>p.p).length} de ${nPer(s)} cuotas pagadas${a.length?` y ${a.length} pendiente${a.length>1?'s':''} (${cop(a.length*s.cuota)})`:', estás al día'}.${prestado(s)?` Préstamo activo: ${cop(prestado(s))}.`:''} ¡Gracias!`};
+const APP_URL=location.origin+location.pathname;
+const msgAcceso=s=>`Hola ${nom1(s)}, ya puedes consultar tu ahorro en la app de la ${S.titulo}: ${APP_URL} . La primera vez toca "Activar mi cuenta", escribe tu correo ${s.email} y crea tu contraseña. Ahí también puedes solicitar préstamos (hasta el 80% de lo ahorrado).`;
+const topeDe=(s,pendiente)=>Math.max(0,Math.floor(ahorro(s)*TOPE)-prestado(s)-(pendiente||0));
 const hoyStr=()=>hoy().toLocaleDateString('en-CA');
 const enviado=k=>(S.avisos||{})[k]===hoyStr();
 
@@ -185,6 +191,7 @@ function guardar(){
 }
 async function publicar(){
   try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}
+  if(ROL!=='admin')return;
   if(!sb||!USER||!listo){setStatus('Sin conexión: guardado solo en este dispositivo');return}
   setStatus('Guardando en la nube…');
   const {error}=await sb.from('natillera').update({data:S,updated_at:new Date().toISOString(),updated_by:USER.email}).eq('id','principal');
@@ -215,6 +222,7 @@ function kpis(){
 const PALS=[['azul','Azul oscuro','#0f1f3a'],['neutro','Blanco y negro','#141414'],['nude','Nude','#b89272']];
 function render(){
   migrar();document.documentElement.dataset.pal=S.pal||'azul';
+  if(ROL==='socio'){renderSocio();return}
   const s=actual();
   if(s){renderPerfil(s);return}
   $('#head').innerHTML=`<div class="brand"><div><h1>${esc(S.titulo)}</h1><p>Administra: ${esc(S.admin)}</p></div>
@@ -223,6 +231,7 @@ function render(){
   $('#main').innerHTML=`<div class="bar"><input id="q" type="search" placeholder="Buscar por nombre, celular o correo" value="${esc(q)}" aria-label="Buscar integrante">
   <button id="csv">Copiar resumen</button><button id="bk">Descargar respaldo</button><label class="btn" style="display:inline-flex;align-items:center;font-weight:600;font-size:15px">Cargar respaldo<input type="file" id="rf" accept=".json,application/json" hidden></label><span class="pal">Colores:${PALS.map(p=>`<button data-pal="${p[0]}" aria-pressed="${(S.pal||'azul')===p[0]}"><i style="background:${p[2]}"></i>${p[1]}</button>`).join('')}</span><span class="status" id="st">${readOnly?'Solo lectura':''}</span></div>
   ${LOCAL&&LOCAL.socios&&LOCAL.socios.length&&!S.socios.length?`<div class="avisos"><b>Hay ${LOCAL.socios.length} integrante(s) guardados en este dispositivo.</b><p class="note">La nube está vacía. ¿Los subimos a Supabase?</p><button class="dark" id="subir">Subir a la nube</button></div>`:''}
+  ${solicitudesHTML()}
   ${S.socios.length?avisosHTML():''}
   ${S.socios.length?`<div class="list">${lista.map(x=>{const a=ahorro(x),v=vencidas(x),pct=Math.min(100,meta(x)?a/meta(x)*100:0);
     return `<button class="row" data-id="${esc(x.id)}"><span><span class="n">${esc(x.nombre)}</span><small>${x.frec==='q'?'Quincenal':'Mensual'} · cuota ${cop(x.cuota)}</small><span class="meter"><i style="width:${pct.toFixed(1)}%"></i></span></span>
@@ -234,6 +243,8 @@ function render(){
   :`<div class="empty"><h2>Aún no hay integrantes</h2><p>Crea la hoja de vida de cada persona: datos de contacto, si paga quincenal o mensual y su cuota mínima.</p>${readOnly?'':'<button class="pri" id="nuevo2">+ Agregar el primer integrante</button>'}</div>`}`;
   $('#q').oninput=e=>{q=e.target.value;const pos=e.target.selectionStart;render();const i=$('#q');i.focus();i.setSelectionRange(pos,pos)};
   $('#salir').onclick=salir;
+  document.querySelectorAll('[data-apr]').forEach(b=>b.onclick=()=>resolver(+b.dataset.apr,true));
+  document.querySelectorAll('[data-rec]').forEach(b=>b.onclick=()=>resolver(+b.dataset.rec,false));
   const su=$('#subir');if(su)su.onclick=()=>{S=LOCAL;LOCAL=null;guardar()};
   $('#csv').onclick=copiarCSV;$('#bk').onclick=descargar;$('#rf').onchange=e=>{const f=e.target.files[0];if(f)cargar(f)};
   document.querySelectorAll('.pal button').forEach(b=>b.onclick=()=>{if(readOnly)return;S.pal=b.dataset.pal;guardar()});
@@ -256,7 +267,7 @@ function renderPerfil(s){
   $('#head').innerHTML=`<div><button class="ghost back" id="volver">← Todos los integrantes</button></div>
   <div class="hv"><div class="av">${esc(ini(s.nombre))}</div><div><h2>${esc(s.nombre)}</h2>
   <div class="dl"><span>Cel: <a href="tel:${esc(s.cel.replace(/[^\d+]/g,''))}">${esc(s.cel)}</a></span>${s.email?`<span>${esc(s.email)}</span>`:''}<span>${s.frec==='q'?'Paga quincenal · 21 quincenas':'Paga mensual · 11 meses'}</span><span>Cuota mínima ${cop(s.cuota)}</span></div></div>
-  ${readOnly?'':'<div class="acts"><a class="btn wa" href="${esc(wa(s,msgEstado(s)))}" target="_blank" rel="noopener">Enviar estado por WhatsApp</a><button class="ghost" id="edit">Editar datos</button><button class="ghost" id="del">Eliminar</button></div>'}</div>
+  ${readOnly?'':`<div class="acts">${s.email?`<a class="btn ghost" href="${esc(wa(s,msgAcceso(s)))}" target="_blank" rel="noopener">Enviar acceso a la app</a>`:''}<a class="btn wa" href="${esc(wa(s,msgEstado(s)))}" target="_blank" rel="noopener">Enviar estado por WhatsApp</a><button class="ghost" id="edit">Editar datos</button><button class="ghost" id="del">Eliminar</button></div>`}</div>
   <div class="kpis"><div class="kpi hi"><span>Total ahorrado</span><b>${cop(a)}</b></div><div class="kpi"><span>Préstamos activos</span><b>${cop(pr)}</b></div>
   <div class="kpi"><span>Disponible para préstamo</span><b>${cop(Math.max(0,a-pr))}</b></div><div class="kpi"><span>Meta del año · vencidas</span><b>${cop(meta(s))} · ${v}</b></div></div>`;
   const pag=s.pagos.filter(p=>p.p).length;
@@ -313,7 +324,7 @@ function formSocio(s){
   abrir(`<h3>${s?'Editar hoja de vida':'Nuevo integrante'}</h3><form id="fs" style="display:grid;gap:14px">
   <label>Nombre completo<input id="fn" value="${esc(e.nombre)}" required autocomplete="off"></label>
   <label>Número de celular<input id="fc" type="tel" value="${esc(e.cel)}" required></label>
-  <label>Correo electrónico<input id="fe" type="email" value="${esc(e.email)}"></label>
+  <label>Correo electrónico <span class="note" style="font-weight:400">(con este correo verá su perfil)</span><input id="fe" type="email" value="${esc(e.email)}"></label>
   <div><label style="margin-bottom:6px">¿Cómo va a pagar?</label><div class="seg">
   <label><input type="radio" name="fq" value="q" ${e.frec==='q'?'checked':''}>Quincenal · 21 quincenas</label>
   <label><input type="radio" name="fq" value="m" ${e.frec==='m'?'checked':''}>Mensual · 11 meses</label></div></div>
@@ -323,13 +334,78 @@ function formSocio(s){
   $('#fx').onclick=cerrar;
   $('#fv').onblur=ev=>{const v=num(ev.target.value);ev.target.value=v?cop(v):''};
   $('#fs').onsubmit=ev=>{ev.preventDefault();
-    const nombre=$('#fn').value.trim(),cel=$('#fc').value.trim(),email=$('#fe').value.trim(),frec=document.querySelector('[name=fq]:checked').value,cuota=num($('#fv').value);
+    const nombre=$('#fn').value.trim(),cel=$('#fc').value.trim(),email=$('#fe').value.trim().toLowerCase(),frec=document.querySelector('[name=fq]:checked').value,cuota=num($('#fv').value);
     if(!nombre||!cel){$('#fer').textContent='Nombre y celular son obligatorios.';return}
     if(!cuota){$('#fer').textContent='Escribe el valor mínimo que va a ahorrar.';return}
     const vacios=n=>Array.from({length:n},()=>({p:0,x:0}));
     if(s){if(s.frec!==frec)s.pagos=vacios(frec==='q'?21:11);Object.assign(s,{nombre,cel,email,frec,cuota})}
     else{const id=Date.now().toString(36);S.socios.push({id,nombre,cel,email,frec,cuota,pagos:vacios(frec==='q'?21:11),prest:[]});cerrar();location.hash='s-'+id;guardar();return}
     cerrar();guardar()};
+}
+
+function solicitudesHTML(){
+  const p=SOL.filter(x=>x.estado==='pendiente');
+  const rec=SOL.filter(x=>x.estado!=='pendiente').slice(0,5);
+  if(!p.length&&!rec.length)return '';
+  return `<section class="avisos sol"><div class="sec"><div><h3>Solicitudes de préstamo ${p.length?`<span class="tag t-debe">${p.length} pendiente${p.length>1?'s':''}</span>`:''}</h3><p>Los integrantes pueden pedir hasta el 80% de lo ahorrado, menos lo que deben.</p></div></div>
+  ${p.map(x=>{const s=S.socios.find(o=>o.id===x.socio_id);const t=s?topeDe(s):0;
+    return `<div class="aviso"><div><b>${esc(x.nombre||x.email)} · ${cop(x.valor)}</b><small>${esc(new Date(x.creada_en).toLocaleDateString('es-CO'))}${x.nota?' · '+esc(x.nota):''}</small>
+    <small>${s?`Ahorrado ${cop(ahorro(s))} · puede pedir hasta ${cop(t)}${x.valor>t?' · <b style="color:var(--red)">supera el tope</b>':''}`:'<b style="color:var(--red)">No se encontró su hoja de vida</b>'}</small></div>
+    <div class="acts"><button class="danger" data-rec="${x.id}">Rechazar</button><button class="dark" data-apr="${x.id}">Aprobar</button></div></div>`}).join('')}
+  ${rec.length?`<details><summary class="note">Últimas resueltas</summary>${rec.map(x=>`<div class="aviso"><div><b>${esc(x.nombre||x.email)} · ${cop(x.valor)}</b><small>${x.estado==='aprobada'?'Aprobada':'Rechazada'}${x.respuesta?' · '+esc(x.respuesta):''}</small></div></div>`).join('')}</details>`:''}</section>`;
+}
+function resolver(id,ok){
+  const x=SOL.find(o=>o.id===id);if(!x)return;const s=S.socios.find(o=>o.id===x.socio_id);
+  if(ok&&!s){setStatus('No se encontró la hoja de vida de esta persona');return}
+  abrir(`<h3>${ok?'Aprobar':'Rechazar'} préstamo</h3><p>${esc(x.nombre||x.email)} solicita ${cop(x.valor)}${x.nota?' — '+esc(x.nota):''}.</p>
+  ${ok&&s&&x.valor>topeDe(s)?`<p class="err">Ojo: supera lo que puede pedir hoy (${cop(topeDe(s))}).</p>`:''}
+  <form id="rf0" style="display:grid;gap:14px"><label>Mensaje para el integrante (opcional)<input id="rfm" placeholder="${ok?'Ej.: interés acordado, fecha de entrega':'Ej.: motivo'}"></label>
+  <div class="acts"><button type="button" id="rfx">Cancelar</button><button class="${ok?'pri':'danger'}" type="submit">${ok?'Aprobar':'Rechazar'}</button></div></form>`);
+  $('#rfx').onclick=cerrar;
+  $('#rf0').onsubmit=async e=>{e.preventDefault();const resp=$('#rfm').value.trim();cerrar();
+    if(ok){s.prest.unshift({id:Date.now().toString(36),f:hoyStr(),v:x.valor,n:'Solicitud en app'+(x.nota?': '+x.nota:'')+(resp?' · '+resp:''),ok:0});clearTimeout(timer);await publicar()}
+    const {error}=await sb.from('solicitudes').update({estado:ok?'aprobada':'rechazada',respuesta:resp,resuelta_en:new Date().toISOString(),resuelta_por:USER.email}).eq('id',x.id);
+    if(error){setStatus('No se pudo actualizar la solicitud: '+error.message);return}
+    await cargarSolicitudes();render();
+    if(s){const t=`Hola ${nom1(s)}, tu solicitud de préstamo por ${cop(x.valor)} en la ${S.titulo} fue ${ok?'APROBADA':'rechazada'}.${resp?' '+resp:''}`;
+      abrir(`<h3>Solicitud ${ok?'aprobada':'rechazada'}</h3><p>${ok?'El préstamo quedó registrado en su perfil.':'La solicitud quedó rechazada.'} ¿Le avisas por WhatsApp?</p>
+      <div class="acts"><button id="cx2">Cerrar</button><a class="btn wa" href="${esc(wa(s,t))}" target="_blank" rel="noopener" id="cw2">Avisar por WhatsApp</a></div>`);
+      $('#cx2').onclick=cerrar;$('#cw2').addEventListener('click',()=>setTimeout(cerrar,300))}};
+}
+
+function renderSocio(){
+  const s=S.socios[0],a=ahorro(s),pr=prestado(s),pendV=MIS.filter(x=>x.estado==='pendiente').reduce((t,x)=>t+Number(x.valor),0);
+  const t=topeDe(s,pendV),pag=s.pagos.filter(p=>p.p).length,v=vencidas(s);
+  $('#head').innerHTML=`<div class="brand"><div><h1>Hola, ${esc(nom1(s))}</h1><p>${esc(S.titulo)} · ${s.frec==='q'?'ahorro quincenal':'ahorro mensual'} de ${cop(s.cuota)}</p></div>
+  <div class="acts"><button class="ghost" id="salir">Salir</button></div></div>
+  <div class="kpis"><div class="kpi hi"><span>Total ahorrado</span><b>${cop(a)}</b></div><div class="kpi"><span>Préstamo activo</span><b>${cop(pr)}</b></div>
+  <div class="kpi"><span>Puedes solicitar hasta</span><b>${cop(t)}</b></div><div class="kpi"><span>Cuotas pagadas</span><b>${pag} de ${nPer(s)}</b></div></div>
+  ${v?`<p style="margin:0;color:var(--hink)"><span class="tag t-debe" style="background:#fff">Tienes ${v} cuota${v>1?'s':''} pendiente${v>1?'s':''}</span></p>`:''}`;
+  const slot=i=>{const p=s.pagos[i],venc=vence(s,i)<hoy(),nom=s.frec==='q'?'Quincena '+(per(s)[i].h+1):'Cuota del mes';
+    return `<div class="slot ${p.p?'p':''} ${venc?'v':''}"><span class="chk"><span class="dot">${p.p?'✓':''}</span><span>${nom}<small>${p.p?'Pagó '+cop(s.cuota):(venc?'Pendiente ':'Por pagar · ')+cop(s.cuota)}</small></span></span>${p.x?`<span class="addx has">+ ${cop(p.x)} extra</span>`:''}</div>`};
+  $('#main').innerHTML=`<section class="avisos"><div class="sec"><div><h3>Solicitar préstamo</h3><p>Puedes pedir hasta el 80% de lo que llevas ahorrado, menos lo que debes. Hoy: <b>${cop(t)}</b>.</p></div></div>
+  ${t>0?`<form class="loanf" id="sf"><label>Valor<input id="sfv" inputmode="numeric" placeholder="$ 0" required></label><label class="wide">¿Para qué es? (opcional)<input id="sfn" maxlength="300" placeholder="Ej.: arreglo de la moto"></label><button class="dark" type="submit">Enviar solicitud</button></form><p class="err" id="sfe"></p>`:'<p class="note">Por ahora no tienes cupo disponible para préstamos.</p>'}
+  ${MIS.length?`<div style="margin-top:12px">${MIS.map(x=>`<div class="aviso"><div><b>${cop(x.valor)}</b><small>${esc(new Date(x.creada_en).toLocaleDateString('es-CO'))}${x.nota?' · '+esc(x.nota):''}${x.respuesta?' · Felipe: '+esc(x.respuesta):''}</small></div>
+    <span class="tag ${x.estado==='aprobada'?'t-ok':x.estado==='rechazada'?'t-debe':''}" style="${x.estado==='pendiente'?'background:var(--soft)':''}">${x.estado==='pendiente'?'En revisión':x.estado==='aprobada'?'Aprobada':'Rechazada'}</span></div>`).join('')}</div>`:''}</section>
+  <div class="sec"><div><h3>Mis ${s.frec==='q'?'quincenas':'meses'} ${S.anio}</h3><p>${pag} de ${nPer(s)} pagadas.</p></div><span class="status" id="st"></span></div>
+  <div class="months">${MES.slice(0,11).map((m,k)=>{const idx=per(s).map((p,i)=>p.m===k?i:-1).filter(i=>i>-1),done=idx.every(i=>s.pagos[i].p);
+    return `<div class="mrow ${done?'done':''}"><div class="mname">${m}</div><div class="slots">${idx.map(slot).join('')}</div></div>`}).join('')}</div>
+  ${s.prest.length?`<div class="band" style="padding-inline:0"><div class="sec"><div><h3>Mis préstamos</h3></div></div><table class="stack"><thead><tr><th>Fecha</th><th class="num">Valor</th><th>Detalle</th><th>Estado</th></tr></thead><tbody>
+  ${s.prest.map(l=>`<tr><td>${esc(l.f)}</td><td class="num">${cop(l.v)}</td><td>${esc(l.n)}</td><td><span class="tag ${l.ok?'t-ok':'t-debe'}">${l.ok?'Pagado':'Activo'}</span></td></tr>`).join('')}</tbody></table></div>`:''}`;
+  $('#salir').onclick=salir;
+  const f=$('#sf');if(f){$('#sfv').onblur=e=>{const n=num(e.target.value);e.target.value=n?cop(n):''};
+    f.onsubmit=async e=>{e.preventDefault();const val=num($('#sfv').value),nota=$('#sfn').value.trim();
+      if(!val){$('#sfe').textContent='Escribe el valor.';return}
+      if(val>t){$('#sfe').textContent='Puedes solicitar máximo '+cop(t)+'.';return}
+      f.querySelector('button').disabled=true;
+      const r=await sb.rpc('solicitar_prestamo',{p_valor:val,p_nota:nota});
+      if(r.error){f.querySelector('button').disabled=false;const m=r.error.message||'';
+        $('#sfe').textContent=m.startsWith('TOPE:')?'Puedes solicitar máximo '+cop(Number(m.slice(5)))+'.':m;return}
+      await cargarMis();render();
+      const txt=`Hola Felipe, soy ${s.nombre}. Acabo de solicitar un préstamo de ${cop(val)} en la app de la ${S.titulo}.${nota?' Motivo: '+nota:''}`;
+      abrir(`<h3>Solicitud enviada</h3><p>Felipe la revisará y verás aquí si fue aprobada. ¿Le avisas por WhatsApp?</p>
+      <div class="acts"><button id="cx3">Cerrar</button><a class="btn wa" id="cw3" href="${esc('https://wa.me/'+ADMIN_WA+'?text='+encodeURIComponent(txt))}" target="_blank" rel="noopener">Avisar a Felipe</a></div>`);
+      $('#cx3').onclick=cerrar;$('#cw3').addEventListener('click',()=>setTimeout(cerrar,300))}}
 }
 
 async function copiarCSV(){
@@ -343,35 +419,50 @@ window.addEventListener('hashchange',()=>{if(listo)render()});
 const L={box:$('#login'),msg:$('#lmsg'),err:$('#lerr'),e:$('#le'),p:$('#lp'),go:$('#lgo')};
 let modo='entrar';
 function modoLogin(m){modo=m;L.err.textContent='';
-  const t={entrar:['Ingresa con tu correo y contraseña.','Entrar',true],nuevo:['Primera vez: escribe tu correo autorizado y crea una contraseña (mínimo 6 caracteres).','Crear contraseña',true],olvido:['Te enviamos un enlace a tu correo para cambiar la contraseña.','Enviar enlace',false],reset:['Escribe tu nueva contraseña.','Guardar contraseña',true],primera:['Estás usando una contraseña temporal. Crea tu contraseña personal (mínimo 8 caracteres).','Guardar y entrar',true]}[m];
+  const t={entrar:['Ingresa con tu correo y contraseña.','Entrar',true],nuevo:['Primera vez: escribe el correo que registraste en la natillera y crea tu contraseña (mínimo 8 caracteres).','Activar mi cuenta',true],olvido:['Te enviamos un enlace a tu correo para cambiar la contraseña.','Enviar enlace',false],reset:['Escribe tu nueva contraseña.','Guardar contraseña',true],primera:['Estás usando una contraseña temporal. Crea tu contraseña personal (mínimo 8 caracteres).','Guardar y entrar',true]}[m];
   L.msg.textContent=t[0];L.go.textContent=t[1];$('#lpw').hidden=!t[2];L.p.required=t[2];L.e.disabled=m==='reset'||m==='primera';$('.lalt').hidden=m==='primera';
   L.p.autocomplete=m==='entrar'?'current-password':'new-password'}
+$('#lnew').onclick=()=>modoLogin(modo==='nuevo'?'entrar':'nuevo');
 $('#lfor').onclick=()=>modoLogin(modo==='olvido'?'entrar':'olvido');
 $('#lf0').onsubmit=async e=>{e.preventDefault();if(!sb){L.err.textContent='No carga la conexión. Revisa tu internet y recarga.';return}
   L.err.textContent='';L.go.disabled=true;const email=L.e.value.trim().toLowerCase(),password=L.p.value;let r;
   try{
     if(modo==='entrar'){r=await sb.auth.signInWithPassword({email,password});if(!r.error){await entrar();return}}
-    else if(modo==='nuevo'){r=await sb.auth.signUp({email,password,options:{emailRedirectTo:location.origin+location.pathname}});
-      if(!r.error&&!r.data.session){L.msg.textContent='Listo. Revisa tu correo y confirma la cuenta; luego vuelve y entra.';modoLogin('entrar');L.msg.textContent='Revisa tu correo para confirmar la cuenta y luego entra aquí.'}}
+    else if(modo==='nuevo'){if(password.length<8){L.err.textContent='La contraseña debe tener mínimo 8 caracteres.';return}
+      r=await sb.auth.signUp({email,password,options:{emailRedirectTo:location.origin+location.pathname,data:{clave_cambiada:true}}});
+      if(!r.error&&r.data.session){await entrar();return}
+      if(!r.error){modoLogin('entrar');L.msg.textContent='¡Listo! Te enviamos un correo: ábrelo y confirma tu cuenta. Después entra aquí con tu correo y contraseña.'}}
     else if(modo==='olvido'){r=await sb.auth.resetPasswordForEmail(email,{redirectTo:location.origin+location.pathname});if(!r.error)L.msg.textContent='Enlace enviado. Revisa tu correo.'}
     else if(modo==='reset'||modo==='primera'){if(password.length<8){L.err.textContent='La contraseña debe tener mínimo 8 caracteres.';return}
       r=await sb.auth.updateUser({password,data:{clave_cambiada:true}});if(!r.error){L.p.value='';modoLogin('entrar');await entrar()}}
     if(r&&r.error)L.err.textContent=traducir(r.error.message);
   }finally{L.go.disabled=false}};
-function traducir(m){return /Invalid login/i.test(m)?'Correo o contraseña incorrectos.':/not confirmed/i.test(m)?'Falta confirmar el correo: revisa tu bandeja de entrada.':/already registered/i.test(m)?'Ese correo ya tiene contraseña. Usa Entrar u Olvidé mi contraseña.':/at least/i.test(m)?'La contraseña debe tener mínimo 6 caracteres.':m}
+function traducir(m){return /CORREO_NO_REGISTRADO|Database error saving/i.test(m)?'Este correo no está registrado en la natillera. Pídele a Felipe que lo agregue en tu hoja de vida.':/Invalid login/i.test(m)?'Correo o contraseña incorrectos.':/not confirmed/i.test(m)?'Falta confirmar el correo: revisa tu bandeja de entrada.':/already registered/i.test(m)?'Ese correo ya tiene contraseña. Usa Entrar u Olvidé mi contraseña.':/at least/i.test(m)?'La contraseña debe tener mínimo 6 caracteres.':m}
 async function entrar(){
   const {data:{session}}=await sb.auth.getSession();USER=session&&session.user;
   if(!USER){L.box.hidden=false;return}
   if(!(USER.user_metadata&&USER.user_metadata.clave_cambiada)){L.box.hidden=false;L.e.value=USER.email;L.p.value='';modoLogin('primera');return}
-  const {data,error}=await sb.from('natillera').select('data').eq('id','principal').maybeSingle();
-  if(error||!data){await sb.auth.signOut();USER=null;L.box.hidden=false;modoLogin('entrar');
-    L.err.textContent=error?'Error: '+error.message:'Este correo no está autorizado en la natillera.';return}
-  S=data.data;listo=true;L.box.hidden=true;render();setStatus('Conectado como '+USER.email);
+  const adm=await sb.rpc('es_admin');
+  if(adm.data===true){
+    const {data,error}=await sb.from('natillera').select('data').eq('id','principal').maybeSingle();
+    if(error||!data){L.err.textContent='Error: '+(error?error.message:'sin datos');L.box.hidden=false;return}
+    ROL='admin';S=data.data;listo=true;L.box.hidden=true;await cargarSolicitudes();render();setStatus('Conectado como '+USER.email);return}
+  const mp=await sb.rpc('mi_perfil');
+  if(mp.error||!mp.data){await sb.auth.signOut();USER=null;L.box.hidden=false;modoLogin('entrar');
+    L.err.textContent=mp.error?'Error: '+mp.error.message:'Tu correo no está en ninguna hoja de vida de la natillera. Habla con Felipe.';return}
+  ROL='socio';usarPerfil(mp.data);listo=true;L.box.hidden=true;await cargarMis();render();
 }
-async function salir(){await sb.auth.signOut();USER=null;listo=false;L.p.value='';modoLogin('entrar');L.box.hidden=false}
+function usarPerfil(d){MP=d;S={anio:d.anio||2027,titulo:d.titulo||'Natillera 2027',pal:d.pal||'azul',socios:[d.socio]}}
+async function cargarSolicitudes(){const {data}=await sb.from('solicitudes').select('*').order('creada_en',{ascending:false}).limit(200);SOL=data||[]}
+async function cargarMis(){const {data}=await sb.from('solicitudes').select('*').order('creada_en',{ascending:false});MIS=data||[]}
+async function salir(){await sb.auth.signOut();USER=null;listo=false;ROL='';L.p.value='';modoLogin('entrar');L.box.hidden=false}
 async function refrescar(){if(!listo||pend||!$('#ov').hidden)return;
+  if(document.activeElement&&/INPUT|TEXTAREA/.test(document.activeElement.tagName))return;
+  if(ROL==='socio'){const mp=await sb.rpc('mi_perfil');await cargarMis();if(mp.data)usarPerfil(mp.data);render();return}
+  const n=SOL.length,p=SOL.filter(x=>x.estado==='pendiente').length;await cargarSolicitudes();
   const {data}=await sb.from('natillera').select('data').eq('id','principal').maybeSingle();
-  if(data&&JSON.stringify(data.data)!==JSON.stringify(S)){S=data.data;render();setStatus('Actualizado con los últimos cambios')}}
+  const cambio=data&&JSON.stringify(data.data)!==JSON.stringify(S);if(cambio)S=data.data;
+  if(cambio||SOL.length!==n||SOL.filter(x=>x.estado==='pendiente').length!==p){render();setStatus('Actualizado con los últimos cambios')}}
 window.addEventListener('focus',refrescar);setInterval(refrescar,60000);
 try{sb=window.supabase.createClient(SB_URL,SB_KEY);
   sb.auth.onAuthStateChange((ev)=>{if(ev==='PASSWORD_RECOVERY'){L.box.hidden=false;modoLogin('reset')}});
